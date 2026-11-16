@@ -1,0 +1,11 @@
+# Nunca subir credenciales
+*service-account*.json
+sa.json
+*.keystore
+.env*
+# Firebase local
+.firebase/
+firebase-debug.log
+firestore-debug.log
+node_modules/
+.DS_Store

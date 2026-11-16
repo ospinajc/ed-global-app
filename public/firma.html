@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Confirmación de entrega · E&amp;D Global</title>
+<link rel="icon" href="icons/icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<style>body{padding-bottom:30px}</style>
+</head>
+<body>
+<header><div class="row"><div><h1>E<b>&amp;</b>D GLOBAL</h1><small>Confirmación de entrega</small></div></div></header>
+<main id="app"><p class="muted" style="text-align:center;margin-top:40px">Cargando…</p></main>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import { getFirestore, doc, getDoc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+import { firebaseConfig } from './firebase-config.js';
+const FS = getFirestore(initializeApp(firebaseConfig));
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(4, '0');
+const fdate = s => { if (!s) return '—'; const [y,m,d] = s.slice(0,10).split('-'); return `${d}/${m}/${y}`; };
+const msg = (t, sub='') => $('#app').innerHTML = `<div class="card" style="text-align:center;padding:28px 16px;margin-top:20px"><div class="t" style="font-size:19px">${t}</div><div class="s" style="margin-top:6px">${sub}</div></div>`;
+const tk = new URLSearchParams(location.search).get('t') || '';
+(async () => {
+  if (!/^[a-f0-9]{36}$/.test(tk)) return msg('Enlace no válido', 'Verifica que copiaste el enlace completo.');
+  let snap; try { snap = await getDoc(doc(FS, 'firmas', tk)); } catch (e) { return msg('No se pudo cargar', 'Revisa tu conexión e intenta de nuevo.'); }
+  if (!snap.exists()) return msg('Enlace no válido o vencido', 'Comunícate con E&amp;D Global.');
+  const f = snap.data();
+  if (f.estado === 'firmado') return msg('✅ Entrega ya confirmada', `ENV-${pad(f.num)} fue firmada por ${esc(f.recibe)}. ¡Gracias!`);
+  $('#app').innerHTML = `
+  <div class="card"><div class="top"><div><div class="t">ENV-${pad(f.num)}</div><div class="s">${esc(f.cliente)}</div><div class="s">${esc(f.dir)}</div>
+  <div class="s">Despacho ${fdate(f.fecha)}${f.conductor ? ' · ' + esc(f.conductor) : ''}${f.placa ? ' (' + esc(f.placa) + ')' : ''}</div></div></div>
+  <div class="list-mini" style="margin-top:10px">${(f.items||[]).map(i => `<div><span>${esc(i.desc)}</span><span><b>${esc(i.cant)} ${esc(i.und)}</b></span></div>`).join('')}</div></div>
+  <div class="g2"><div><label>Nombre de quien recibe</label><input id="r_n" autocomplete="name"></div><div><label>Cédula</label><input id="r_cc" inputmode="numeric"></div></div>
+  <label>Observaciones / novedades</label><input id="r_obs" placeholder="Ej: Recibido conforme">
+  <label>Firma</label><canvas class="sig" id="r_sig"></canvas>
+  <div class="row" style="justify-content:space-between;margin-top:4px"><span class="muted">Firme con el dedo dentro del recuadro</span><button class="btn" id="r_clr" type="button">Borrar</button></div>
+  <label class="check" style="text-transform:none;font-weight:500;color:var(--ink)"><input type="checkbox" id="r_ok1"> Confirmo que recibí la mercancía descrita en las cantidades indicadas.</label>
+  <div style="margin-top:14px"><button class="btn pri big" id="r_ok">Confirmar recibido</button></div>
+  <p class="muted" style="margin-top:14px">Sus datos se usan solo como constancia de esta entrega, conforme a la Ley 1581 de 2012.</p>`;
+  const cv = $('#r_sig'), r = window.devicePixelRatio || 1; cv.width = cv.clientWidth * r; cv.height = cv.clientHeight * r;
+  const ctx = cv.getContext('2d'); ctx.scale(r, r); ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+  let drawing = false, signed = false, last = null; const pos = ev => { const b = cv.getBoundingClientRect(); return { x: ev.clientX - b.left, y: ev.clientY - b.top }; };
+  cv.onpointerdown = ev => { drawing = true; last = pos(ev); cv.setPointerCapture(ev.pointerId); };
+  cv.onpointermove = ev => { if (!drawing) return; const p = pos(ev); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; signed = true; };
+  cv.onpointerup = cv.onpointercancel = () => { drawing = false; };
+  $('#r_clr').onclick = () => { ctx.clearRect(0, 0, cv.width, cv.height); signed = false; };
+  $('#r_ok').onclick = async () => {
+    const n = $('#r_n').value.trim();
+    if (n.length < 2) return alert('Escriba el nombre de quien recibe');
+    if (!signed) return alert('Falta la firma');
+    if (!$('#r_ok1').checked) return alert('Marque la casilla de confirmación');
+    const out = document.createElement('canvas'); out.width = 500; out.height = Math.round(500 * cv.height / cv.width);
+    const o2 = out.getContext('2d'); o2.fillStyle = '#fff'; o2.fillRect(0, 0, out.width, out.height); o2.drawImage(cv, 0, 0, out.width, out.height);
+    $('#r_ok').disabled = true; $('#r_ok').textContent = 'Enviando…';
+    try {
+      await updateDoc(doc(FS, 'firmas', tk), { estado: 'firmado', recibe: n.slice(0, 100), cc: $('#r_cc').value.trim().slice(0, 20), obs: $('#r_obs').value.trim().slice(0, 400), firma: out.toDataURL('image/jpeg', 0.7), fechaRecibido: serverTimestamp() });
+      msg('✅ ¡Gracias! Entrega confirmada', `ENV-${pad(f.num)} · recibido por ${esc(n)}`);
+    } catch (e) { $('#r_ok').disabled = false; $('#r_ok').textContent = 'Confirmar recibido'; alert('No se pudo enviar. Intente de nuevo.'); }
+  };
+})();
+</script>
+</body>
+</html>

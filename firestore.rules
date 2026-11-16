@@ -1,0 +1,76 @@
+rules_version = '2';
+// Reglas de seguridad de E&D Global.
+// Solo entran correos autorizados en la colección "usuarios" (id = correo en minúsculas),
+// y cada rol solo puede modificar lo que le corresponde.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function email() { return request.auth.token.email.lower(); }
+    function userDoc() { return /databases/$(database)/documents/usuarios/$(email()); }
+    function isUser() { return signedIn() && exists(userDoc()) && get(userDoc()).data.activo == true; }
+    function hasRole(roles) { return isUser() && get(userDoc()).data.rol in roles; }
+
+    // Usuarios y roles: cada persona puede leer su propio registro; solo el administrador los gestiona
+    match /usuarios/{userEmail} {
+      allow read: if signedIn() && (email() == userEmail || hasRole(['admin']));
+      allow write: if hasRole(['admin']);
+    }
+
+    // Clientes y proveedores
+    match /terceros/{id} {
+      allow read, create, update: if isUser();
+      allow delete: if hasRole(['admin', 'ventas']);
+    }
+
+    // Cuentas por cobrar y por pagar: solo administración
+    match /cuentas/{id} {
+      allow read, write: if hasRole(['admin']);
+    }
+
+    // Solicitudes de compra / fabricación
+    match /solicitudes/{id} {
+      allow read, update: if isUser();
+      allow create, delete: if hasRole(['admin', 'ventas']);
+    }
+
+    // Órdenes de trabajo del taller
+    match /ots/{id} {
+      allow read, update: if isUser();
+      allow create: if hasRole(['admin', 'ventas', 'taller']);
+      allow delete: if hasRole(['admin', 'ventas']);
+    }
+
+    // Órdenes de envío
+    match /envios/{id} {
+      allow read: if isUser();
+      allow create, update: if hasRole(['admin', 'ventas', 'despachos']);
+      allow delete: if hasRole(['admin', 'ventas']);
+    }
+
+    // Enlaces públicos de firma: el id es un código aleatorio de 36 caracteres.
+    // Cualquiera con el enlace puede VER esa entrega y FIRMARLA una sola vez; nada más.
+    match /firmas/{token} {
+      allow get: if token.size() == 36;
+      allow list: if hasRole(['admin', 'ventas', 'despachos']);
+      allow create: if hasRole(['admin', 'ventas', 'despachos']) && request.resource.data.estado == 'pendiente';
+      allow delete: if hasRole(['admin']);
+      allow update: if hasRole(['admin']) || (
+        resource.data.estado == 'pendiente'
+        && request.resource.data.estado == 'firmado'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'recibe', 'cc', 'obs', 'firma', 'fechaRecibido'])
+        && request.resource.data.recibe is string && request.resource.data.recibe.size() >= 2 && request.resource.data.recibe.size() <= 100
+        && request.resource.data.cc is string && request.resource.data.cc.size() <= 20
+        && request.resource.data.obs is string && request.resource.data.obs.size() <= 400
+        && request.resource.data.firma is string && request.resource.data.firma.size() < 300000
+        && request.resource.data.firma.matches('data:image/jpeg;base64,.*')
+        && request.resource.data.fechaRecibido == request.time
+      );
+    }
+
+    // Todo lo demás está cerrado
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
