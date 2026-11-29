@@ -1,6 +1,6 @@
 # E&D Global · Operaciones
 
-Aplicación web instalable (PWA) para **solicitudes, órdenes de trabajo del taller, envíos con firma de recibido y cuentas por cobrar/pagar**. Funciona en Android, iPhone y computador. Trabaja junto a Simple Invoice Manager: la facturación y el inventario siguen allá, y cada solicitud se enlaza con su número de factura.
+Aplicación web instalable (PWA) para **solicitudes, órdenes de trabajo del taller, envíos con firma de recibido, cuentas por cobrar/pagar e informes con descarga a Excel**. Funciona en Android, iPhone y computador. Trabaja junto a Simple Invoice Manager: la facturación y el inventario siguen allá, y cada solicitud se enlaza con su número de factura.
 
 - **Datos y login:** Firebase (Firestore + inicio de sesión con Google)
 - **Publicación:** Firebase Hosting, automática desde GitHub
@@ -17,6 +17,7 @@ Aplicación web instalable (PWA) para **solicitudes, órdenes de trabajo del tal
 | Taller (OT) | ✅ | ✅ | Crear y editar | Ver |
 | Envíos | ✅ | ✅ | Ver | Crear, firmar, enlace de firma |
 | Cuentas por cobrar / pagar | ✅ | ❌ (no la ve) | ❌ | ❌ |
+| Informes y descarga a Excel | ✅ (incluye cartera) | ✅ (sin cartera) | ❌ | ❌ |
 | Ajustes: usuarios, exportar, importar | ✅ | ❌ | ❌ | ❌ |
 
 Los permisos se aplican en el servidor (`firestore.rules`), no solo en la pantalla.
@@ -113,6 +114,7 @@ docs/                   Política de privacidad (plantilla)
 ```
 
 ## Notas técnicas
+- El Excel se genera en el navegador con SheetJS 0.18.5 (cdnjs), que se carga solo al pulsar el botón; requiere internet en ese momento.
 - Sin compilación: HTML + JavaScript moderno con el SDK de Firebase 11.0.2 desde el CDN oficial (`gstatic.com`). Para actualizarlo, cambia la versión en los `import` de `app.js` y `firma.html`.
 - Datos sin conexión: Firestore guarda una copia local y sincroniza al volver la señal.
 - Los valores de `firebase-config.js` no son secretos; la protección está en `firestore.rules`.

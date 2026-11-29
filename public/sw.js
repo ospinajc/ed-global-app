@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin internet.
 // Los datos sin conexión los maneja Firestore; aquí solo se guardan los archivos de la app.
-const CACHE = 'ed-global-v1.0.0';
+const CACHE = 'ed-global-v1.1.0';
 const SHELL = ['./', 'index.html', 'app.js', 'styles.css', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

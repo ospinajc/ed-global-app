@@ -1,5 +1,13 @@
 # Historial de versiones
 
+## v1.1.0 — 2026-11-28
+- Nuevo módulo **Informes** (administración y ventas): filtros por periodo (este mes, mes anterior, 90 días, año, todo o fechas personalizadas) y por cliente.
+  - Ventas: facturado, solicitudes, pendientes por facturar, facturado por mes y clientes con mayor facturación.
+  - Taller: órdenes por etapa, atrasadas, costo de producción por mes y margen promedio.
+  - Envíos: despachos, firmados y pendientes por mes.
+  - Cartera (solo administrador): recaudo, pagos, antigüedad de la cartera y saldos.
+- Botón **Excel**: descarga un archivo .xlsx con los datos filtrados en varias hojas (Resumen, Solicitudes, Ítems, Órdenes de trabajo, Envíos, Cuentas, Abonos), con filtros y formato de moneda y fecha.
+
 ## v1.0.0 — 2026-11-16
 Primera versión independiente (antes funcionaba dentro de Claude).
 

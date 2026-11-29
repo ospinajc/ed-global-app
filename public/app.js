@@ -8,7 +8,7 @@ import { firebaseConfig } from './firebase-config.js';
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
 const FS = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 let ROLE = null, ME = null;
 const ROLES = { admin: 'Administrador', ventas: 'Ventas / oficina', taller: 'Taller', despachos: 'Despachos' };
 const can = (...r) => r.includes(ROLE);
@@ -89,9 +89,10 @@ const ICONS={
  cuentas:'<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6.5 15h4"/></svg>',
  taller:'<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>',
  envios:'<svg viewBox="0 0 24 24"><path d="M2 7h11v9H2zM13 10h4l4 3v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
+ informes:'<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
  solicitudes:'<svg viewBox="0 0 24 24"><path d="M9 3h6l1 2h3v16H5V5h3z"/><path d="M9 11h6M9 15h4"/></svg>'};
-const TABS=[['resumen','Resumen'],['solicitudes','Solicitudes'],['taller','Taller'],['envios','Envíos'],['cuentas','Cuentas']];
-const visibleTabs=()=>TABS.filter(([k])=>k!=='cuentas'||ROLE==='admin');
+const TABS=[['resumen','Resumen'],['solicitudes','Solicitudes'],['taller','Taller'],['envios','Envíos'],['cuentas','Cuentas'],['informes','Informes']];
+const visibleTabs=()=>TABS.filter(([k])=>(k!=='cuentas'||ROLE==='admin')&&(k!=='informes'||ROLE==='admin'||ROLE==='ventas'));
 function renderNav(){$('#nav').innerHTML=visibleTabs().map(([k,l])=>`<button class="${tab===k?'on':''}" data-tab="${k}">${ICONS[k]}${l}</button>`).join('');
  document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;if(location.hash)history.replaceState(null,'',location.pathname+location.search);render();window.scrollTo(0,0)})}
 
@@ -100,8 +101,8 @@ function render(){
   const h=location.hash.slice(1);
   let html=bannerMsg?`<div class="banner">${esc(bannerMsg)}</div>`:'';
   if(h.startsWith('firma-')){const e=S.envios.find(x=>x.id===h.slice(6));if(e){openFirma(e.id);history.replaceState(null,'',location.pathname+location.search)}}
-  if(tab==='cuentas'&&ROLE!=='admin')tab='resumen';
-  html+=({resumen:vResumen,cuentas:vCuentas,taller:vTaller,envios:vEnvios,solicitudes:vSolicitudes}[tab]||vResumen)();
+  if(!visibleTabs().some(([k])=>k===tab))tab='resumen';
+  html+=({resumen:vResumen,cuentas:vCuentas,taller:vTaller,envios:vEnvios,solicitudes:vSolicitudes,informes:vInformes}[tab]||vResumen)();
   $('#app').innerHTML=html;bind();
 }
 
@@ -263,8 +264,150 @@ function otDesdeSol(id){const s=sol(id);formOT(null,{cliente:s.cliente,sol:s.id,
 function envDesdeSol(id){const s=sol(id);formEnvio(null,{cliente:s.cliente,sol:s.id,dir:ter(s.cliente).dir||'',items:(s.items||[]).length?s.items.map(i=>({desc:i.desc,cant:i.cant,und:i.und})):[{desc:s.desc||'',cant:1,und:'und'}],ot:(S.ots.find(o=>o.sol===s.id)||{}).id||''})}
 async function avanzarSol(id,estado){const s=id&&sol(id);if(!s||s.estado===estado||['Entregada','Cancelada'].includes(s.estado))return;if(estado==='En proceso'&&s.estado!=='Nueva')return;const n={...s,estado};upsertLocal('solicitudes',n);await save('solicitudes',n)}
 
+// ---------- Vista: Informes ----------
+const INF={rango:'mes',desde:'',hasta:'',cliente:'',sec:'ventas'};
+const RANGOS=[['mes','Este mes'],['mesant','Mes anterior'],['90d','Últimos 90 días'],['anio','Este año'],['todo','Todo'],['custom','Personalizado']];
+const ymd=(y,m,d)=>{const x=new Date(y,m,d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`};
+function rango(){const h=hoy(),[y,m,d]=h.split('-').map(Number);
+  switch(INF.rango){
+    case 'mes':return [ymd(y,m-1,1),h];
+    case 'mesant':return [ymd(y,m-2,1),ymd(y,m-1,0)];
+    case '90d':return [ymd(y,m-1,d-89),h];
+    case 'anio':return [ymd(y,0,1),h];
+    case 'custom':return [INF.desde||'0000-01-01',INF.hasta||'9999-12-31'];
+    default:return ['0000-01-01','9999-12-31']}}
+const enRango=(s,[a,b])=>!!s&&s.slice(0,10)>=a&&s.slice(0,10)<=b;
+const delCliente=id=>!INF.cliente||id===INF.cliente;
+const fmtCorto=n=>{n=Number(n)||0;const a=Math.abs(n);return a>=1e9?'$'+(n/1e9).toFixed(1).replace('.0','')+' mil M':a>=1e6?'$'+(n/1e6).toFixed(1).replace('.0','')+' M':a>=1e3?'$'+Math.round(n/1e3)+' mil':'$'+Math.round(n)};
+const MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+function porMes(rows,fecha,valor,r){
+  const keys=[];let [a,b]=r;if(a<'1900'){const fs=rows.map(fecha).filter(Boolean).sort();a=fs[0]||hoy()}if(b>'9000')b=hoy();
+  let [y,m]=a.split('-').map(Number);const [yb,mb]=b.split('-').map(Number);
+  while((y<yb||(y===yb&&m<=mb))&&keys.length<24){keys.push(`${y}-${String(m).padStart(2,'0')}`);m++;if(m>12){m=1;y++}}
+  const tail=keys.slice(-12);const map=Object.fromEntries(tail.map(k=>[k,0]));
+  rows.forEach(x=>{const f=fecha(x);if(f&&map[f.slice(0,7)]!==undefined)map[f.slice(0,7)]+=valor(x)});
+  return tail.map(k=>({l:MESES[+k.slice(5)-1]+(tail.length>1&&k.slice(0,4)!==tail[tail.length-1].slice(0,4)?" '"+k.slice(2,4):''),v:map[k],k}))}
+// Gráfico de columnas (una sola serie): etiqueta solo el máximo y el último valor; el resto por tooltip
+function colChart(data,fv){if(!data.length)return '<div class="empty">Sin datos en el periodo.</div>';
+  const max=Math.max(...data.map(d=>d.v)),top=Math.max(1,max),iMax=data.findIndex(d=>d.v===max),iLast=data.length-1;
+  return `<div class="cchart">${data.map((d,i)=>`<div class="ccol" data-tip="${esc(d.l)}: ${esc(fv(d.v))}"><span class="cval">${(i===iMax||i===iLast)&&d.v?esc(fmtCorto(d.v)):''}</span><div class="cbar"><i style="height:${d.v?Math.max(2,d.v/top*100):0}%"></i></div><span class="clab">${esc(d.l)}</span></div>`).join('')}</div>`}
+// Barras horizontales ordenadas (ranking)
+function barList(data,fv){if(!data.length)return '<div class="empty">Sin datos en el periodo.</div>';const top=Math.max(1,...data.map(d=>d.v));
+  return `<div class="hbars">${data.map(d=>`<div class="hb" data-tip="${esc(d.l)}: ${esc(fv(d.v))}"><div class="hb-l">${esc(d.l)}</div><div class="hb-t"><i style="width:${d.v?Math.max(1.5,d.v/top*100):0}%"></i></div><div class="hb-v">${esc(fv(d.v))}</div></div>`).join('')}</div>`}
+function tabla(head,rows){if(!rows.length)return '';
+  return `<details class="tdet"><summary>Ver detalle (${rows.length})</summary><div class="tscroll"><table class="tbl"><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`}
+const kpi=(l,v,cls='',sub='')=>`<div class="kpi ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${sub?`<div class="l" style="margin-top:2px">${sub}</div>`:''}</div>`;
+
+function datosInforme(){const r=rango();
+  const sols=S.solicitudes.filter(s=>delCliente(s.cliente)&&enRango(s.fecha||s.creada,r));
+  const facts=S.solicitudes.filter(s=>delCliente(s.cliente)&&s.factura&&enRango(s.fechaFac||s.fecha||s.creada,r));
+  const ots=S.ots.filter(o=>delCliente(o.cliente)&&enRango(o.creada,r));
+  const envs=S.envios.filter(e=>delCliente(e.cliente)&&enRango(e.fecha,r));
+  const cts=S.cuentas.filter(c=>delCliente(c.tercero));
+  const abonos=cts.flatMap(c=>(c.abonos||[]).map(a=>({...a,c}))).filter(a=>enRango(a.fecha,r));
+  return {r,sols,facts,ots,envs,cts,abonos}}
+
+function vInformes(){
+  const D=datosInforme(),admin=ROLE==='admin';if(!admin&&INF.sec==='cartera')INF.sec='ventas';
+  const clientes=S.terceros.filter(t=>t.tipo!=='proveedor').sort((a,b)=>a.nombre.localeCompare(b.nombre));
+  const secs=[['ventas','Ventas'],['taller','Taller'],['envios','Envíos'],...(admin?[['cartera','Cartera']]:[])];
+  let h=`<h2>Informes <button class="btn pri" data-act="excel">⬇ Excel</button></h2>
+  <div class="chips">${RANGOS.map(([k,l])=>`<button class="${INF.rango===k?'on':''}" data-rng="${k}">${l}</button>`).join('')}</div>
+  ${INF.rango==='custom'?`<div class="g2" style="margin-bottom:8px"><div><label>Desde</label><input type="date" id="inf_d" value="${INF.desde}"></div><div><label>Hasta</label><input type="date" id="inf_h" value="${INF.hasta}"></div></div>`:''}
+  <select id="inf_c" style="margin-bottom:12px"><option value="">Todos los clientes</option>${opts(clientes.map(t=>[t.id,t.nombre]),INF.cliente)}</select>
+  <div class="seg">${secs.map(([k,l])=>`<button class="${INF.sec===k?'on':''}" data-isec="${k}">${l}</button>`).join('')}</div>
+  <div class="muted" style="margin:-4px 0 10px">${D.r[0]<'1900'?'Todo el historial':`${fdate(D.r[0])} – ${fdate(D.r[1]>'9000'?hoy():D.r[1])}`}${INF.cliente?' · '+esc(ter(INF.cliente).nombre):''}</div>`;
+  if(INF.sec==='ventas'){
+    const vSol=D.sols.reduce((a,s)=>a+totalSol(s),0),vFac=D.facts.reduce((a,s)=>a+num(s.valorFac),0),sinF=D.sols.filter(s=>!s.factura&&s.estado!=='Cancelada');
+    const porCli={};D.facts.forEach(s=>{const n=ter(s.cliente).nombre;porCli[n]=(porCli[n]||0)+num(s.valorFac)});
+    const topCli=Object.entries(porCli).map(([l,v])=>({l,v})).sort((a,b)=>b.v-a.v).slice(0,6);
+    h+=`<div class="kpis">${kpi('Facturado',fmt(vFac),'org',`${D.facts.length} factura(s)`)}${kpi('Solicitudes',D.sols.length,'',fmt(vSol)+' cotizado')}${kpi('Sin factura',sinF.length,sinF.length?'red':'',fmt(sinF.reduce((a,s)=>a+totalSol(s),0)))}${kpi('Ticket promedio',fmt(D.facts.length?vFac/D.facts.length:0))}</div>
+    <div class="card chartcard"><div class="ct">Facturado por mes</div>${colChart(porMes(D.facts,s=>s.fechaFac||s.fecha||s.creada,s=>num(s.valorFac),D.r),fmt)}</div>
+    <div class="card chartcard"><div class="ct">Clientes con mayor facturación</div>${barList(topCli,fmtCorto)}</div>
+    ${tabla(['Solicitud','Fecha','Cliente','Tipo','Estado','Factura','Valor'],D.sols.slice().sort((a,b)=>(b.num||0)-(a.num||0)).map(s=>[`SOL-${pad(s.num)}`,fdate(s.fecha),esc(ter(s.cliente).nombre),esc(s.tipo),esc(s.estado),s.factura?esc(s.factura):'<span class="badge b-warn">Sin factura</span>',fmt(s.valorFac||totalSol(s))]))}`;
+  }
+  if(INF.sec==='taller'){
+    const ent=D.ots.filter(o=>o.estado==='Entregada'),atr=S.ots.filter(o=>delCliente(o.cliente)&&o.estado!=='Entregada'&&o.entrega&&o.entrega<hoy());
+    const cs=D.ots.map(costosOT),pv=cs.reduce((a,c)=>a+c.precio,0),mg=cs.filter(c=>c.precio).reduce((a,c)=>a+c.margen,0);
+    const etapas=ETAPAS.map(e=>({l:e,v:D.ots.filter(o=>o.estado===e).length}));
+    h+=`<div class="kpis">${kpi('Órdenes creadas',D.ots.length)}${kpi('Entregadas',ent.length,'grn')}${kpi('Atrasadas hoy',atr.length,atr.length?'red':'')}${kpi('Margen promedio',pv?(mg/pv*100).toFixed(1)+'%':'—','',fmt(cs.reduce((a,c)=>a+c.total,0))+' costo')}</div>
+    <div class="card chartcard"><div class="ct">Órdenes por etapa</div>${barList(etapas,v=>String(v))}</div>
+    <div class="card chartcard"><div class="ct">Costo de producción por mes</div>${colChart(porMes(D.ots,o=>o.creada,o=>costosOT(o).total,D.r),fmt)}</div>
+    ${tabla(['OT','Creada','Cliente','Trabajo','Estado','Costo','Precio','Margen'],D.ots.slice().sort((a,b)=>(b.num||0)-(a.num||0)).map(o=>{const c=costosOT(o);return [`OT-${pad(o.num)}`,fdate(o.creada),esc(ter(o.cliente).nombre),esc(o.trabajo||''),esc(o.estado),fmt(c.total),c.precio?fmt(c.precio):'—',c.precio?`<b style="color:${c.margen>=0?'var(--ok)':'var(--bad)'}">${c.pct.toFixed(0)}%</b>`:'—']}))}`;
+  }
+  if(INF.sec==='envios'){
+    const fir=D.envs.filter(e=>e.estado==='Entregado'),link=fir.filter(e=>e.firmadoPorEnlace);
+    h+=`<div class="kpis">${kpi('Despachos',D.envs.length)}${kpi('Firmados',fir.length,'grn')}${kpi('Pendientes',D.envs.length-fir.length,D.envs.length-fir.length?'org':'')}${kpi('Firmados por enlace',link.length)}</div>
+    <div class="card chartcard"><div class="ct">Despachos por mes</div>${colChart(porMes(D.envs,e=>e.fecha,()=>1,D.r),v=>v+' despacho(s)')}</div>
+    ${tabla(['Envío','Fecha','Cliente','Estado','Recibió','Fecha recibido','Solicitud'],D.envs.slice().sort((a,b)=>(b.num||0)-(a.num||0)).map(e=>[`ENV-${pad(e.num)}`,fdate(e.fecha),esc(ter(e.cliente).nombre),esc(e.estado),esc(e.recibe||''),e.fechaRecibido?fdate(e.fechaRecibido):'',e.sol&&sol(e.sol)?`SOL-${pad(sol(e.sol).num)}`:'']))}`;
+  }
+  if(INF.sec==='cartera'&&admin){
+    const cob=D.abonos.filter(a=>a.c.tipo==='cobrar').reduce((s,a)=>s+num(a.monto),0),pag=D.abonos.filter(a=>a.c.tipo==='pagar').reduce((s,a)=>s+num(a.monto),0);
+    const pend=D.cts.filter(c=>c.tipo==='cobrar'&&saldo(c)>0),porC=pend.reduce((s,c)=>s+saldo(c),0),venc=pend.filter(c=>estadoCuenta(c)==='vencida');
+    const tramos=[['Por vencer',c=>!c.vence||c.vence>=hoy()],['1–30 días',c=>c.vence&&dias(c.vence)<0&&dias(c.vence)>=-30],['31–60 días',c=>c.vence&&dias(c.vence)<-30&&dias(c.vence)>=-60],['61–90 días',c=>c.vence&&dias(c.vence)<-60&&dias(c.vence)>=-90],['Más de 90 días',c=>c.vence&&dias(c.vence)<-90]].map(([l,f])=>({l,v:pend.filter(f).reduce((s,c)=>s+saldo(c),0)}));
+    h+=`<div class="kpis">${kpi('Cobrado en el periodo',fmt(cob),'grn')}${kpi('Pagado a proveedores',fmt(pag))}${kpi('Por cobrar hoy',fmt(porC),'org')}${kpi('Vencido hoy',fmt(venc.reduce((s,c)=>s+saldo(c),0)),venc.length?'red':'')}</div>
+    <div class="card chartcard"><div class="ct">Antigüedad de la cartera (hoy)</div>${barList(tramos,fmtCorto)}</div>
+    <div class="card chartcard"><div class="ct">Recaudo por mes</div>${colChart(porMes(D.abonos.filter(a=>a.c.tipo==='cobrar'),a=>a.fecha,a=>num(a.monto),D.r),fmt)}</div>
+    ${tabla(['Tipo','Contacto','Concepto','Doc.','Vence','Monto','Saldo','Estado'],D.cts.filter(c=>saldo(c)>0).sort((a,b)=>(a.vence||'9').localeCompare(b.vence||'9')).map(c=>[c.tipo==='cobrar'?'Cobrar':'Pagar',esc(ter(c.tercero).nombre),esc(c.concepto||''),esc(c.doc||''),fdate(c.vence),fmt(c.monto),fmt(saldo(c)),badgeCuenta[estadoCuenta(c)]]))}`;
+  }
+  return h;
+}
+function bindInformes(){
+  document.querySelectorAll('[data-rng]').forEach(b=>b.onclick=()=>{INF.rango=b.dataset.rng;if(INF.rango==='custom'&&!INF.desde){INF.desde=hoy().slice(0,8)+'01';INF.hasta=hoy()}render()});
+  document.querySelectorAll('[data-isec]').forEach(b=>b.onclick=()=>{INF.sec=b.dataset.isec;render()});
+  if($('#inf_c'))$('#inf_c').onchange=e=>{INF.cliente=e.target.value;render()};
+  if($('#inf_d'))$('#inf_d').onchange=e=>{INF.desde=e.target.value;render()};
+  if($('#inf_h'))$('#inf_h').onchange=e=>{INF.hasta=e.target.value;render()};
+}
+// Tooltip para los gráficos (toque o mouse)
+(()=>{const tip=document.createElement('div');tip.className='ctip';document.body.appendChild(tip);
+  document.addEventListener('pointerover',e=>{const t=e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}tip.textContent=t.dataset.tip;tip.style.display='block';const b=t.getBoundingClientRect();tip.style.left=Math.min(window.innerWidth-tip.offsetWidth-8,Math.max(8,b.left+b.width/2-tip.offsetWidth/2))+'px';tip.style.top=Math.max(8,b.top-tip.offsetHeight-6)+'px'});
+  document.addEventListener('scroll',()=>tip.style.display='none',true)})();
+
+// ---------- Exportar a Excel ----------
+function cargarXLSX(){return window.XLSX?Promise.resolve(window.XLSX):new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=()=>ko(new Error('xlsx'));document.head.appendChild(s)})}
+const aFecha=s=>s?new Date(s.slice(0,10)+'T12:00:00'):null;
+async function exportarExcel(){
+  toast('Preparando Excel…');let X;try{X=await cargarXLSX()}catch(e){return toast('Se necesita internet para generar el Excel')}
+  const D=datosInforme(),admin=ROLE==='admin',wb=X.utils.book_new();
+  const hoja=(nombre,head,rows,money=[],dates=[],widths=[])=>{
+    const ws=X.utils.aoa_to_sheet([head,...rows],{cellDates:true});
+    const rg=X.utils.decode_range(ws['!ref']);
+    for(let R=1;R<=rg.e.r;R++){money.forEach(C=>{const c=ws[X.utils.encode_cell({r:R,c:C})];if(c&&c.t==='n')c.z='"$"#,##0'});dates.forEach(C=>{const c=ws[X.utils.encode_cell({r:R,c:C})];if(c&&c.t==='d')c.z='dd/mm/yyyy'})}
+    ws['!cols']=head.map((h,i)=>({wch:widths[i]||Math.max(10,h.length+2)}));
+    if(rows.length)ws['!autofilter']={ref:X.utils.encode_range({s:{r:0,c:0},e:{r:rows.length,c:head.length-1}})};
+    X.utils.book_append_sheet(wb,ws,nombre);return ws};
+  const [a,b]=D.r;const periodo=a<'1900'?'Todo el historial':`${fdate(a)} a ${fdate(b>'9000'?hoy():b)}`;
+  const vFac=D.facts.reduce((s,x)=>s+num(x.valorFac),0),cs=D.ots.map(costosOT);
+  const wsR=hoja('Resumen',['Indicador','Valor'],[
+    ['Empresa','E&D Global'],['Periodo',periodo],['Cliente',INF.cliente?ter(INF.cliente).nombre:'Todos'],['Generado',new Date().toLocaleString('es-CO')],['',''],
+    ['Solicitudes',D.sols.length],['Valor cotizado',D.sols.reduce((s,x)=>s+totalSol(x),0)],['Facturas',D.facts.length],['Valor facturado',vFac],['Solicitudes sin factura',D.sols.filter(s=>!s.factura&&s.estado!=='Cancelada').length],
+    ['Órdenes de trabajo',D.ots.length],['Costo de producción',cs.reduce((s,c)=>s+c.total,0)],['Precio de venta OTs',cs.reduce((s,c)=>s+c.precio,0)],
+    ['Despachos',D.envs.length],['Despachos firmados',D.envs.filter(e=>e.estado==='Entregado').length],
+    ...(admin?[['Cobrado en el periodo',D.abonos.filter(x=>x.c.tipo==='cobrar').reduce((s,x)=>s+num(x.monto),0)],['Pagado en el periodo',D.abonos.filter(x=>x.c.tipo==='pagar').reduce((s,x)=>s+num(x.monto),0)],['Por cobrar hoy',D.cts.filter(c=>c.tipo==='cobrar').reduce((s,c)=>s+saldo(c),0)],['Por pagar hoy',D.cts.filter(c=>c.tipo==='pagar').reduce((s,c)=>s+saldo(c),0)]]:[])
+  ],[],[],[28,22]);
+  for(let R=1;R<40;R++){const l=wsR[X.utils.encode_cell({r:R,c:0})],v=wsR[X.utils.encode_cell({r:R,c:1})];if(l&&v&&v.t==='n'&&/Valor|Costo|Precio|Cobrado|Pagado|Por cobrar|Por pagar/.test(l.v))v.z='"$"#,##0'}
+  hoja('Solicitudes',['Solicitud','Fecha','Requerida','Cliente','Tipo','Descripción','Estado','OC cliente','Valor cotizado','Factura','Fecha factura','Valor facturado'],
+    D.sols.map(s=>[`SOL-${pad(s.num)}`,aFecha(s.fecha),aFecha(s.requerida),ter(s.cliente).nombre,s.tipo,s.desc||'',s.estado,s.oc||'',totalSol(s),s.factura||'',aFecha(s.fechaFac),num(s.valorFac)||null]),[8,11],[1,2,10],[11,11,11,26,13,34,12,12,15,12,13,15]);
+  hoja('Ítems solicitudes',['Solicitud','Cliente','Ítem','Cantidad','Unidad','Valor unitario','Total'],
+    D.sols.flatMap(s=>(s.items||[]).map(i=>[`SOL-${pad(s.num)}`,ter(s.cliente).nombre,i.desc,num(i.cant),i.und||'',num(i.valor),num(i.cant)*num(i.valor)])),[5,6],[],[11,26,36,10,8,14,14]);
+  hoja('Órdenes de trabajo',['OT','Creada','Entrega','Cliente','Trabajo','Responsable','Prioridad','Estado','Solicitud','Materiales','Mano de obra','Otros','Costo total','Precio venta','Margen','Margen %'],
+    D.ots.map(o=>{const c=costosOT(o);return [`OT-${pad(o.num)}`,aFecha(o.creada),aFecha(o.entrega),ter(o.cliente).nombre,o.trabajo||'',o.resp||'',o.prioridad||'',o.estado,o.sol&&sol(o.sol)?`SOL-${pad(sol(o.sol).num)}`:'',c.mats,c.mo,c.otros,c.total,c.precio||null,c.precio?c.margen:null,c.precio?Math.round(c.pct*10)/10:null]}),[9,10,11,12,13,14],[1,2],[10,11,11,26,34,16,10,11,11,13,13,11,13,13,13,10]);
+  hoja('Envíos',['Envío','Fecha','Cliente','Dirección','Conductor','Placa','Estado','Recibió','Cédula','Fecha recibido','Observaciones','Solicitud','Firmado por enlace'],
+    D.envs.map(e=>[`ENV-${pad(e.num)}`,aFecha(e.fecha),ter(e.cliente).nombre,e.dir||'',e.conductor||'',e.placa||'',e.estado,e.recibe||'',e.cc||'',aFecha(e.fechaRecibido),e.obsRecibo||'',e.sol&&sol(e.sol)?`SOL-${pad(sol(e.sol).num)}`:'',e.firmadoPorEnlace?'Sí':'']),[],[1,9],[11,11,26,28,16,9,11,22,12,13,28,11,10]);
+  if(admin){
+    hoja('Cuentas',['Tipo','Contacto','Concepto','Documento','Registrada','Vence','Monto','Abonado','Saldo','Estado','Recurrencia'],
+      D.cts.map(c=>[c.tipo==='cobrar'?'Por cobrar':'Por pagar',ter(c.tercero).nombre,c.concepto||'',c.doc||'',aFecha(c.creada),aFecha(c.vence),num(c.monto),pagado(c),saldo(c),{pagada:'Pagada',vencida:'Vencida',proxima:'Vence pronto',pendiente:'Pendiente'}[estadoCuenta(c)],RECUR[c.recur||'unica']]),[6,7,8],[4,5],[11,26,30,12,11,11,14,14,14,13,11]);
+    hoja('Abonos y pagos',['Fecha','Tipo','Contacto','Concepto','Documento','Medio','Valor'],
+      D.abonos.map(x=>[aFecha(x.fecha),x.c.tipo==='cobrar'?'Cobro':'Pago',ter(x.c.tercero).nombre,x.c.concepto||'',x.c.doc||'',x.medio||'',num(x.monto)]),[6],[0],[11,8,26,30,12,16,14]);
+  }
+  const nom=`Informe-EDGlobal-${a<'1900'?'historial':a}${b>'9000'?'':'_'+b}.xlsx`;
+  try{X.writeFile(wb,nom,{compression:true});toast('Excel descargado')}catch(e){toast('No se pudo generar el Excel')}
+}
+
 // ---------- Eventos ----------
 function bind(){
+  bindInformes();
   document.querySelectorAll('[data-seg]').forEach(b=>b.onclick=()=>{cuentasSeg=b.dataset.seg;render()});
   document.querySelectorAll('[data-otf]').forEach(b=>b.onclick=()=>{otFiltro=b.dataset.otf;render()});
   document.querySelectorAll('[data-envf]').forEach(b=>b.onclick=()=>{envFiltro=b.dataset.envf;render()});
@@ -276,7 +419,7 @@ function bind(){
     nuevaOT:()=>formOT(),editOT:()=>formOT(id),comanda:()=>descargarComanda(id),
     nuevoEnvio:()=>formEnvio(),editEnvio:()=>formEnvio(id),firmar:()=>openFirma(id),verComp:()=>verComprobante(id),
     enRuta:async()=>{const e=S.envios.find(x=>x.id===id);const n={...e,estado:'En ruta'};upsertLocal('envios',n);render();await save('envios',n)},
-    linkFirma:()=>linkFirma(id),nuevaSol:()=>formSol(),editSol:()=>formSol(id),facturaSol:()=>formFacturaSol(id),otDesdeSol:()=>otDesdeSol(id),envDesdeSol:()=>envDesdeSol(id)
+    excel:()=>exportarExcel(),linkFirma:()=>linkFirma(id),nuevaSol:()=>formSol(),editSol:()=>formSol(id),facturaSol:()=>formFacturaSol(id),otDesdeSol:()=>otDesdeSol(id),envDesdeSol:()=>envDesdeSol(id)
   }[b.dataset.act]||(()=>{}))()});
 }
 
