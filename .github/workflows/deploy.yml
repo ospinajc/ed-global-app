@@ -18,7 +18,16 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Verificar configuración
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$SA" ]; then echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT (Settings > Secrets and variables > Actions > Secrets)"; exit 1; fi
+          if [ -z "$PID" ]; then echo "::error::Falta la variable FIREBASE_PROJECT_ID (Settings > Secrets and variables > Actions > Variables)"; exit 1; fi
+          echo "$SA" | python3 -c "import sys,json; d=json.load(sys.stdin); print('Llave de la cuenta:', d.get('client_email'))" || { echo "::error::El secreto FIREBASE_SERVICE_ACCOUNT no es un JSON válido. Vuelve a pegar el contenido completo del archivo."; exit 1; }
 
       - name: Vista previa (Pull Request)
         if: github.event_name == 'pull_request'
@@ -40,6 +49,7 @@ jobs:
 
       - name: Actualizar reglas de seguridad
         if: github.event_name == 'push'
+        continue-on-error: true
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
