@@ -1,14 +1,11 @@
-// Configuración de Firebase de E&D Global.
-// Reemplaza estos valores con los de tu proyecto:
-// Firebase Console → Configuración del proyecto → Tus apps → App web → "Config".
+// Configuración de Firebase de E&D Global (proyecto ed-global-ops).
 // Estos datos NO son secretos: la seguridad la dan las reglas de firestore.rules.
-// IMPORTANTE: en authDomain usa el dominio donde publicas la app (ej. tu-proyecto.web.app
-// o tu dominio propio) para que el inicio de sesión funcione bien en iPhone.
+// authDomain usa el dominio de Firebase Hosting para que el inicio de sesión funcione bien en iPhone.
 export const firebaseConfig = {
-  apiKey: "PEGAR_AQUI",
-  authDomain: "TU-PROYECTO.web.app",
-  projectId: "TU-PROYECTO",
-  storageBucket: "TU-PROYECTO.firebasestorage.app",
-  messagingSenderId: "PEGAR_AQUI",
-  appId: "PEGAR_AQUI"
+  apiKey: "AIzaSyB_dYNb3pSJPx-L4XwEhLK73N0r79vQt90",
+  authDomain: "ed-global-ops.web.app",
+  projectId: "ed-global-ops",
+  storageBucket: "ed-global-ops.firebasestorage.app",
+  messagingSenderId: "225503820175",
+  appId: "1:225503820175:web:70e2dbb5f148023b9ab3fa"
 };
